@@ -1,5 +1,6 @@
 import { visibleSegment } from "../models/curve";
-import { ChartFrame, poly } from "../diagrams/frame";
+import { ChartFrame, poly, ticks } from "../diagrams/frame";
+import { axisTitleBoxes, chooseCandidate, strokeBoxes, tickBoxes, yTickBoxes, type Box, type Candidate } from "../diagrams/labels";
 import { num } from "../lib/format";
 import { curveFromElasticity, intersect, priceAt, shiftVertical } from "../models/curve";
 import { numOf, strOf, type Lab } from "./types";
@@ -49,17 +50,74 @@ export const meritLab: Lab = {
             const perceivedSeg = visibleSegment(perceived, qMax, pMax);
             const actualSeg = visibleSegment(actual, qMax, pMax);
             const supplySeg = visibleSegment(supply, qMax, pMax);
+            const axisY = scales.y(0);
+            const bounds: Box = { x: scales.left + 2, y: scales.top + 4, w: scales.plotW - 4, h: scales.height - scales.top - 10 };
+            const occupied: Box[] = [
+              ...axisTitleBoxes(scales, "Quantity", "Price", 1),
+              ...tickBoxes(scales, ticks(qMax), axisY + 18, 1),
+              ...yTickBoxes(scales, ticks(pMax), 1),
+            ];
+            const strokes: Box[] = [];
+            for (const seg of [actualSeg, perceivedSeg, supplySeg]) {
+              if (!seg) continue;
+              strokes.push(...strokeBoxes(seg.map((pt) => ({ x: scales.x(pt.q), y: scales.y(pt.p) }))));
+            }
+            if (!hide && market) occupied.push({ x: scales.x(market.q) - 8, y: scales.y(market.p) - 8, w: 16, h: 16 });
+            if (!hide && full) occupied.push({ x: scales.x(full.q) - 8, y: scales.y(full.p) - 8, w: 16, h: 16 });
+
+            const placed: { text: string; at: Candidate }[] = [];
+            const place = (text: string, candidates: Candidate[]) => {
+              const { at } = chooseCandidate(text, candidates, occupied, 15, bounds, strokes);
+              placed.push({ text, at });
+            };
+
+            const sX = scales.x(72);
+            const sY = scales.y(priceAt(supply, 72));
+            place("S", [
+              { x: sX + 8, y: sY - 8, anchor: "start" },
+              { x: sX - 8, y: sY - 8, anchor: "end" },
+              { x: sX + 8, y: sY + 16, anchor: "start" },
+            ]);
+
+            const aX = scales.x(64);
+            const aY = scales.y(priceAt(actual, 64));
+            const aTopX = scales.x(18);
+            const aTopY = scales.y(priceAt(actual, 18));
+            place("D actual", [
+              { x: aX + 8, y: aY - 8, anchor: "start" },
+              { x: aX - 8, y: aY - 8, anchor: "end" },
+              { x: aTopX + 10, y: aTopY - 8, anchor: "start" },
+              { x: aX - 8, y: aY + 18, anchor: "end" },
+            ]);
+
+            const pq = merit ? 24 : 58;
+            const pX = scales.x(pq);
+            const pY = scales.y(priceAt(perceived, pq));
+            const pAltQ = merit ? 14 : 26;
+            const pAltX = scales.x(pAltQ);
+            const pAltY = scales.y(priceAt(perceived, pAltQ));
+            place("D perceived", [
+              { x: pX - 8, y: pY + 16, anchor: "end" },
+              { x: pX + 8, y: pY - 8, anchor: "start" },
+              { x: pAltX + 8, y: pAltY + 16, anchor: "start" },
+              { x: pAltX + 8, y: pAltY - 8, anchor: "start" },
+            ]);
+
             return (
-              <g clipPath={`url(#${clipId})`}>
-                {actualSeg ? <path d={poly(scales, actualSeg)} fill="none" stroke="#1c1915" strokeWidth="1.45" /> : null}
-                {perceivedSeg ? <path d={poly(scales, perceivedSeg)} fill="none" stroke="#1c1915" strokeWidth="1.45" strokeDasharray="7 4" /> : null}
-                {supplySeg ? <path d={poly(scales, supplySeg)} fill="none" stroke="#1c1915" strokeWidth="1.45" /> : null}
+              <>
+                <g clipPath={`url(#${clipId})`}>
+                  {actualSeg ? <path d={poly(scales, actualSeg)} fill="none" stroke="#1c1915" strokeWidth="1.45" /> : null}
+                  {perceivedSeg ? <path d={poly(scales, perceivedSeg)} fill="none" stroke="#1c1915" strokeWidth="1.45" strokeDasharray="7 4" /> : null}
+                  {supplySeg ? <path d={poly(scales, supplySeg)} fill="none" stroke="#1c1915" strokeWidth="1.45" /> : null}
+                </g>
                 {!hide && market ? <circle cx={scales.x(market.q)} cy={scales.y(market.p)} r="4.2" fill="#1c1915" /> : null}
                 {!hide && full ? <circle cx={scales.x(full.q)} cy={scales.y(full.p)} r="4.2" fill="#fff" stroke="#1c1915" /> : null}
-                <text x={scales.x(70)} y={scales.y(priceAt(actual, 70)) - 8} className="curve-label">D actual</text>
-                <text x={scales.x(merit ? 28 : 62)} y={scales.y(priceAt(perceived, merit ? 28 : 62)) - 8} className="curve-label">D perceived</text>
-                <text x={scales.x(72)} y={scales.y(priceAt(supply, 72)) - 8} className="curve-label">S</text>
-              </g>
+                {placed.map((label) => (
+                  <text key={label.text} x={label.at.x} y={label.at.y} textAnchor={label.at.anchor} className="curve-label">
+                    {label.text}
+                  </text>
+                ))}
+              </>
             );
           }}
         </ChartFrame>

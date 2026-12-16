@@ -4,8 +4,10 @@ import type { MarketFigure } from "../figures/marketFigure";
 import {
   axisTitleBoxes,
   chooseCandidate,
+  evaluateCandidates,
   isCallout,
   placeCallouts,
+  pointAlong,
   strokeBoxes,
   tickBoxes,
   yTickBoxes,
@@ -14,7 +16,8 @@ import {
 } from "./labels";
 import { ChartFrame, placeAxisTags, poly, ticks, type Scales } from "./frame";
 
-type ShortLabel = { text: string; candidates: Candidate[]; ghost?: boolean; note?: boolean; font: number };
+type ShortLabel = { text: string; candidates: Candidate[]; ghost?: boolean; note?: boolean; pill?: boolean; font: number };
+type PlacedShort = { text: string; at: Candidate; box: Box; ghost?: boolean; note?: boolean; pill?: boolean };
 type Note = { text: string; x: number; y: number };
 
 export function MarketDiagram({ figure, hide }: { figure: MarketFigure; hide: boolean }) {
@@ -189,19 +192,31 @@ function PlacedLabels({ figure, hide, scales, markerId }: { figure: MarketFigure
         />
       ))}
       {layout.shorts.map((label, index) => (
-        <text
-          key={`s${index}`}
-          x={label.at.x}
-          y={label.at.y}
-          textAnchor={label.at.anchor}
-          className={label.ghost ? "curve-label ghost" : label.note ? "note-label" : "curve-label"}
-        >
-          {label.text}
-        </text>
+        <g key={`s${index}`}>
+          {label.pill ? (
+            <rect
+              x={label.box.x - 3}
+              y={label.box.y - 1}
+              width={label.box.w + 6}
+              height={label.box.h + 2}
+              rx="3"
+              fill="#fff"
+              fillOpacity="0.92"
+            />
+          ) : null}
+          <text
+            x={label.at.x}
+            y={label.at.y}
+            textAnchor={label.at.anchor}
+            className={label.ghost ? "curve-label ghost" : label.note ? "note-label" : "curve-label"}
+          >
+            {label.text}
+          </text>
+        </g>
       ))}
       {layout.tags.map((tag) => (
         <g key={tag.label}>
-          <rect x={tag.box.x - 2} y={tag.box.y - 1} width={tag.box.w + 4} height={tag.box.h + 2} fill="#fff" />
+          <rect x={tag.box.x - 2} y={tag.box.y - 1} width={tag.box.w + 4} height={tag.box.h + 2} rx="2" fill="#fff" />
           <text x={tag.x} y={tag.y} textAnchor="middle" className="curve-label">
             {tag.label}
           </text>
@@ -209,7 +224,15 @@ function PlacedLabels({ figure, hide, scales, markerId }: { figure: MarketFigure
       ))}
       {layout.notes.map((note) => (
         <g key={note.text}>
-          <rect x={note.box.x - 4} y={note.box.y - 2} width={note.box.w + 8} height={note.box.h + 4} fill="#fff" />
+          <rect
+            x={note.box.x - 4}
+            y={note.box.y - 2}
+            width={note.box.w + 8}
+            height={note.box.h + 4}
+            rx="3"
+            fill="#fff"
+            fillOpacity="0.95"
+          />
           <text x={note.x} y={note.y} textAnchor="middle" className="callout">
             {note.text}
           </text>
@@ -222,11 +245,15 @@ function PlacedLabels({ figure, hide, scales, markerId }: { figure: MarketFigure
 function layoutFigure(figure: MarketFigure, hide: boolean, scales: Scales, unit: number) {
   const curveFont = 15 * unit;
   const noteFont = 12 * unit;
-  const edge = 10 + 16 * unit;
-  const bounds: Box = { x: 4, y: edge, w: scales.width - 8, h: scales.height - edge - 6 };
+  const edge = 8 + 14 * unit;
+  const bounds: Box = { x: scales.left + 2, y: edge, w: scales.plotW - 4, h: scales.height - edge - 6 };
   const axisY = scales.y(0);
-  const furniture: Box[] = [...axisTitleBoxes(scales, figure.xLabel, figure.yLabel, unit), ...yTickBoxes(scales, ticks(scales.pMax), unit)];
+  const furniture: Box[] = [
+    ...axisTitleBoxes(scales, figure.xLabel, figure.yLabel, unit),
+    ...yTickBoxes(scales, ticks(scales.pMax), unit),
+  ];
   const strokes: Box[] = [];
+  const markerDots: Box[] = [];
 
   for (const item of figure.curves) {
     const segment = visibleSegment(item.curve, scales.qMax, scales.pMax);
@@ -255,7 +282,7 @@ function layoutFigure(figure: MarketFigure, hide: boolean, scales: Scales, unit:
     if (hide && marker.solution) continue;
     const x = scales.x(marker.at.q);
     const y = scales.y(marker.at.p);
-    strokes.push({ x: x - 8, y: y - 8, w: 16, h: 16 });
+    markerDots.push({ x: x - 8, y: y - 8, w: 16, h: 16 });
   }
   for (const drop of figure.axisQuantities) {
     if (hide && drop.solution) continue;
@@ -267,26 +294,22 @@ function layoutFigure(figure: MarketFigure, hide: boolean, scales: Scales, unit:
     );
   }
 
-  const lane: Box = { x: scales.left, y: axisY - 34 * unit, w: scales.plotW, h: 34 * unit };
   const tags = placeAxisTags(
     scales,
     figure.axisQuantities.filter((item) => !(hide && item.solution)),
     { blocked: furniture, unit },
   );
-  const occupied: Box[] = [
+  const hardOccupied: Box[] = [
     ...furniture,
     ...tickBoxes(scales, ticks(scales.qMax), axisY + 18, unit),
-    ...strokes,
-    lane,
+    ...markerDots,
     ...tags.map((tag) => tag.box),
   ];
-  const noteBlocked: Box[] = tags.map((tag) => tag.box);
 
-  const shorts: { text: string; at: Candidate; ghost?: boolean; note?: boolean }[] = [];
+  const shorts: PlacedShort[] = [];
   const place = (label: ShortLabel) => {
-    const { at, box } = chooseCandidate(label.text, label.candidates, occupied, label.font, bounds);
-    noteBlocked.push(box);
-    shorts.push({ text: label.text, at, ghost: label.ghost, note: label.note });
+    const { at, box } = chooseCandidate(label.text, label.candidates, hardOccupied, label.font, bounds, strokes);
+    shorts.push({ text: label.text, at, box, ghost: label.ghost, note: label.note, pill: label.pill });
   };
 
   for (const marker of figure.markers) {
@@ -297,10 +320,10 @@ function layoutFigure(figure: MarketFigure, hide: boolean, scales: Scales, unit:
       text: marker.label,
       font: curveFont,
       candidates: [
-        { x: x + 8, y: y - 8, anchor: "start" },
-        { x: x + 8, y: y + 14, anchor: "start" },
-        { x: x - 8, y: y - 8, anchor: "end" },
-        { x: x - 8, y: y + 14, anchor: "end" },
+        { x: x + 9, y: y - 8, anchor: "start" },
+        { x: x + 9, y: y + 15, anchor: "start" },
+        { x: x - 9, y: y - 8, anchor: "end" },
+        { x: x - 9, y: y + 15, anchor: "end" },
       ],
     });
   }
@@ -318,9 +341,11 @@ function layoutFigure(figure: MarketFigure, hide: boolean, scales: Scales, unit:
         font: curveFont,
         candidates: [
           { x: x0, y: y0 - 8, anchor: "start" },
-          { x: x0, y: y0 + 14, anchor: "start" },
-          { x: x0 + 28, y: y0 - 8, anchor: "start" },
-          { x: x0 + 28, y: y0 + 14, anchor: "start" },
+          { x: x0, y: y0 + 17, anchor: "start" },
+          { x: x0 + 36, y: y0 - 8, anchor: "start" },
+          { x: x0 + 36, y: y0 + 17, anchor: "start" },
+          { x: Math.max(x0 + 68, midX), y: y0 - 8, anchor: "middle" },
+          { x: Math.max(x0 + 68, midX), y: y0 + 17, anchor: "middle" },
         ],
       });
     } else {
@@ -328,10 +353,10 @@ function layoutFigure(figure: MarketFigure, hide: boolean, scales: Scales, unit:
         text: line.label,
         font: curveFont,
         candidates: [
-          { x: midX + 16, y: midY, anchor: "start" },
-          { x: midX - 16, y: midY, anchor: "end" },
-          { x: midX + 16, y: midY + 18, anchor: "start" },
-          { x: midX - 16, y: midY + 18, anchor: "end" },
+          { x: midX + 12, y: midY + 4, anchor: "start" },
+          { x: midX - 12, y: midY + 4, anchor: "end" },
+          { x: midX + 12, y: midY - 12, anchor: "start" },
+          { x: midX - 12, y: midY - 12, anchor: "end" },
         ],
       });
     }
@@ -340,22 +365,25 @@ function layoutFigure(figure: MarketFigure, hide: boolean, scales: Scales, unit:
   for (const item of figure.curves) {
     const segment = visibleSegment(item.curve, scales.qMax, scales.pMax);
     if (!segment) continue;
-    const end = segment[segment.length - 1];
-    const x = scales.x(end.q);
-    const y = scales.y(end.p);
-    const nearRight = end.q > scales.qMax * 0.9;
-    const habitDx = nearRight ? -18 : 12;
-    const habitDy = -14;
+    const screenPts = segment.map((pt) => ({ x: scales.x(pt.q), y: scales.y(pt.p) }));
+    const end = screenPts[screenPts.length - 1];
+    const back = pointAlong(screenPts, 0.84);
+    const nearRight = end.x > scales.left + scales.plotW * 0.88;
+    const nearBottom = end.y > axisY - 22;
+    const habitDx = nearRight ? -12 : 10;
+    const habitDy = nearBottom ? -12 : -10;
     const side = (dx: number): Candidate["anchor"] => (dx < 0 ? "end" : "start");
     place({
       text: item.label,
       ghost: item.ghost,
       font: item.ghost ? noteFont : curveFont,
       candidates: [
-        { x: x + habitDx, y: y + habitDy, anchor: side(habitDx) },
-        { x: x + habitDx, y: y - habitDy, anchor: side(habitDx) },
-        { x: x - habitDx, y: y + habitDy, anchor: side(-habitDx) },
-        { x: x - habitDx, y: y - habitDy, anchor: side(-habitDx) },
+        { x: end.x + habitDx, y: end.y + habitDy, anchor: side(habitDx) },
+        { x: end.x + habitDx, y: end.y - habitDy + 4, anchor: side(habitDx) },
+        { x: end.x - habitDx, y: end.y + habitDy, anchor: side(-habitDx) },
+        { x: back.x + habitDx, y: back.y + habitDy, anchor: side(habitDx) },
+        { x: back.x - habitDx, y: back.y - habitDy + 4, anchor: side(-habitDx) },
+        { x: end.x - habitDx, y: end.y - habitDy + 4, anchor: side(-habitDx) },
       ],
     });
   }
@@ -369,40 +397,53 @@ function layoutFigure(figure: MarketFigure, hide: boolean, scales: Scales, unit:
   };
   for (const arrow of figure.arrows) {
     if (hide && arrow.solution) continue;
-    seen.add(arrow.label);
+    if (seen.has(arrow.label)) continue;
     const x = (scales.x(arrow.a.q) + scales.x(arrow.b.q)) / 2;
     const y = (scales.y(arrow.a.p) + scales.y(arrow.b.p)) / 2;
-    const dy = arrow.labelDy ?? -8;
-    place({
-      text: arrow.label,
-      note: true,
-      font: noteFont,
-      candidates: [
-        { x: x + 12, y: y + dy, anchor: "start" },
-        { x: x - 12, y: y + dy, anchor: "end" },
-        { x: x + 12, y: y - dy, anchor: "start" },
-        { x: x - 12, y: y - dy, anchor: "end" },
-      ],
-    });
+    const dy = arrow.labelDy ?? -10;
+    const candidates: Candidate[] = [
+      { x: x + 12, y: y + dy, anchor: "start" },
+      { x: x - 12, y: y + dy, anchor: "end" },
+      { x: x + 12, y: y - dy + 6, anchor: "start" },
+      { x: x - 12, y: y - dy + 6, anchor: "end" },
+      { x, y: y - 16, anchor: "middle" },
+      { x, y: y + 20, anchor: "middle" },
+    ];
+    const choice = evaluateCandidates(arrow.label, candidates, hardOccupied, noteFont, bounds, strokes);
+    if (choice.hardHits === 0 && choice.overflow === 0) {
+      seen.add(arrow.label);
+      hardOccupied.push(choice.box);
+      shorts.push({ text: arrow.label, at: choice.at, box: choice.box, note: true, pill: true });
+    } else {
+      addNote(arrow.label, x, y);
+    }
   }
   for (const line of figure.lines) {
     if (!line.label || !isCallout(line.label) || seen.has(line.label) || (hide && line.solution)) continue;
-    addNote(line.label, (scales.x(line.a.q) + scales.x(line.b.q)) / 2, (scales.y(line.a.p) + scales.y(line.b.p)) / 2);
+    const midX = (scales.x(line.a.q) + scales.x(line.b.q)) / 2;
+    const midY = (scales.y(line.a.p) + scales.y(line.b.p)) / 2;
+    addNote(line.label, midX, midY);
   }
 
   const laneY = axisY - 12 * unit;
-  const placedNotes = placeCallouts(notes, noteBlocked, noteFont, {
-    y: laneY,
-    left: scales.left + 8,
-    right: scales.left + scales.plotW - 8,
-  });
+  const placedNotes = placeCallouts(
+    notes,
+    hardOccupied,
+    noteFont,
+    {
+      y: laneY,
+      left: scales.left + 8,
+      right: scales.left + scales.plotW - 8,
+    },
+    strokes,
+  );
   const leaders = placedNotes.map((note) => {
     const fromX = note.x;
     const fromY = note.box.y - 2;
     const dx = note.targetX - fromX;
     const dy = note.targetY - fromY;
     const dist = Math.hypot(dx, dy) || 1;
-    const length = Math.min(22, dist);
+    const length = Math.min(28, Math.max(0, dist - 8));
     return { x1: fromX, y1: fromY, x2: fromX + (dx / dist) * length, y2: fromY + (dy / dist) * length };
   });
 

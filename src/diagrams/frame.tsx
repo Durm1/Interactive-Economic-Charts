@@ -161,7 +161,7 @@ export function ChartFrame({
 export function placeAxisTags(
   scales: Scales,
   tags: { q: number; label: string }[],
-  options?: { blocked?: Box[]; unit?: number },
+  options?: { blocked?: Box[]; softBlocked?: Box[]; unit?: number },
 ): { x: number; y: number; label: string; box: Box }[] {
   return layoutAxisTags(scales, tags, ticks(scales.qMax), options);
 }

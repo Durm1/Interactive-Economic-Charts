@@ -83,16 +83,19 @@ export function App() {
   const lab = state.labId ? labById(state.labId) : null;
   const checks = useMemo(() => modelChecks(), []);
   const fields = lab ? withLimits(lab.id, lab.fields(state.values), limits) : [];
-  const view = useMemo(() => {
-    if (!lab) return null;
+  const { view, hasError } = useMemo(() => {
+    if (!lab) return { view: null, hasError: false };
     try {
-      return lab.build(state.values, state.hide);
+      return { view: lab.build(state.values, state.hide), hasError: false };
     } catch {
       return {
-        diagram: null,
-        readouts: [],
-        english: "These parameter values cannot be drawn. Move PED and PES back toward 1.",
-        chinese: "这组弹性画不出来。把 PED 和 PES 调回 1 附近。",
+        view: {
+          diagram: null,
+          readouts: [],
+          english: "These parameter values cannot be drawn. Reset to defaults or move PED and PES back toward 1.",
+          chinese: "这组参数画不出来。点击恢复默认值，或把 PED 和 PES 调回 1 附近。",
+        },
+        hasError: true,
       };
     }
   }, [lab, state.values, state.hide]);
@@ -290,7 +293,19 @@ export function App() {
         ) : null}
         <div className="stage-body">
           {checks.length > 0 ? <p className="checks">Model check failed: {checks.join("; ")}</p> : null}
-          <div className="canvas">{view.diagram}</div>
+          <div className="canvas">
+            {hasError ? (
+              <div className="diagram-error" role="alert">
+                <p className="diagram-error-title">Diagram unavailable for this parameter combination</p>
+                <p className="diagram-error-zh">当前参数组合无法生成图形，可恢复该实验的默认参数。</p>
+                <button className="reveal" type="button" onClick={resetValues}>
+                  Reset to defaults
+                </button>
+              </div>
+            ) : (
+              view.diagram
+            )}
+          </div>
           {view.legend && view.legend.length > 0 && !state.hide ? (
             <ul className="legend">
               {view.legend.map((item) => (
@@ -304,7 +319,17 @@ export function App() {
         </div>
         <div className="parameter-bar">{renderFields(fields)}</div>
         <footer className="explain">
-          {state.hide ? (
+          {hasError ? (
+            <div className="explain-error" role="status">
+              <div className="explain-error-copy">
+                <p className="english">{view.english}</p>
+                <p className="chinese">{view.chinese}</p>
+              </div>
+              <button className="reset" type="button" onClick={resetValues}>
+                Reset to defaults
+              </button>
+            </div>
+          ) : state.hide ? (
             <>
               <p className="english">The curves are drawn. Predict the new equilibrium, then reveal the labels, areas and numbers.</p>
               <p className="chinese">曲线已经画出。先判断新的均衡，再揭晓标签、面积和数字。</p>
